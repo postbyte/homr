@@ -410,7 +410,6 @@ def parse_staffs(
             results[(staff_index, voice)] = result_staff
             reading.append((*origins[staff_index][slot], voice, staff, result_staff))
 
-    eprint(line_prefix, to_line(build_reading(reading, fallback, page_to_input_image)))
     voices = []
     for voice in range(number_of_voices):
         result_for_voice = []
@@ -433,4 +432,8 @@ def parse_staffs(
             result_for_voice.append(EncodedSymbol("newline"))
 
         voices.append(_clean_up_voice(result_for_voice))
+    eprint(
+        line_prefix,
+        to_line(build_reading(reading, fallback, page_to_input_image, voices)),
+    )
     return voices

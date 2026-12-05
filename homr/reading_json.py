@@ -1,6 +1,11 @@
 """
 Describes what the decoder read for every staff of a page as one JSON line,
 including the probabilities of the decoder and the position of the staffs.
+
+staffs: the raw decoder output of every staff as detected, before any clean up.
+voices: the tokens as they are written to MusicXML, one list per part. The systems
+of a part are separated by "newline" tokens. Tokens which the clean up created
+(for example "chord" or filled in rests) have no xy and no p.
 """
 
 import json
@@ -13,7 +18,7 @@ from homr.point_mapping import PointMapping
 from homr.transformer.vocabulary import EncodedSymbol
 from homr.type_definitions import NDArray
 
-reading_version = 1
+reading_version = 2
 line_prefix = "Reading JSON:"
 
 
@@ -63,7 +68,10 @@ def _token(symbol: EncodedSymbol) -> dict[str, Any]:
 
 
 def build_reading(
-    entries: Sequence[ReadingEntry], fallback: bool, page_to_input_image: PointMapping
+    entries: Sequence[ReadingEntry],
+    fallback: bool,
+    page_to_input_image: PointMapping,
+    voices: Sequence[Sequence[EncodedSymbol]] | None = None,
 ) -> dict[str, Any]:
     """
     entries are (system, staff, part, staff, tokens), the system and staff are the indices
@@ -79,7 +87,10 @@ def build_reading(
         }
         for system, index, part, staff, tokens in sorted(entries, key=lambda e: (e[0], e[1]))
     ]
-    return {"version": reading_version, "fallback": fallback, "staffs": staffs}
+    reading: dict[str, Any] = {"version": reading_version, "fallback": fallback, "staffs": staffs}
+    if voices is not None:
+        reading["voices"] = [[_token(symbol) for symbol in voice] for voice in voices]
+    return reading
 
 
 def to_line(reading: dict[str, Any]) -> str:

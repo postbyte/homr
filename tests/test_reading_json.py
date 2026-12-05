@@ -1,7 +1,9 @@
 import contextlib
+import copy
 import io
 import json
 import unittest
+from typing import Any
 from unittest.mock import patch
 
 import numpy as np
@@ -87,7 +89,7 @@ class TestBuildReading(unittest.TestCase):
 
         reading = build_reading(entries, False, lambda p: p)
 
-        self.assertEqual(1, reading["version"])
+        self.assertEqual(2, reading["version"])
         self.assertEqual(
             [(0, 0), (0, 1), (1, 0)], [(s["system"], s["staff"]) for s in reading["staffs"]]
         )
@@ -146,6 +148,35 @@ class TestBuildReading(unittest.TestCase):
         self.assertIsNone(token["xy"])
         self.assertIsNone(token["p"])
 
+    def test_voices_absent_when_not_given(self) -> None:
+        self.assertNotIn("voices", build_reading([], False, lambda p: p))
+
+    def test_voices_in_order_with_newlines(self) -> None:
+        voices = [
+            [make_symbol("clef_G2"), make_symbol("note_4"), EncodedSymbol("newline")],
+            [make_symbol("note_8")],
+        ]
+
+        reading = build_reading([], False, lambda p: p, voices)
+
+        self.assertEqual(
+            [["clef_G2", "note_4", "newline"], ["note_8"]],
+            [[t["rhythm"] for t in voice] for voice in reading["voices"]],
+        )
+
+    def test_voices_carry_p_and_xy_of_copies_and_null_for_fresh_symbols(self) -> None:
+        original = make_symbol("note_4", (1.4, 2.0), {"rhythm": 0.5, "pitch": 0.5, "lift": 1.0})
+        copied = copy.copy(original)
+        fresh = EncodedSymbol("chord")
+
+        reading = build_reading([], False, lambda p: p, [[copied, fresh]])
+
+        first, second = reading["voices"][0]
+        self.assertEqual([1, 2], first["xy"])
+        self.assertEqual({"rhythm": 0.5, "pitch": 0.5, "lift": 1.0}, first["p"])
+        self.assertIsNone(second["xy"])
+        self.assertIsNone(second["p"])
+
     def test_fallback_flag(self) -> None:
         self.assertFalse(build_reading([], False, lambda p: p)["fallback"])
         self.assertTrue(build_reading([], True, lambda p: p)["fallback"])
@@ -184,6 +215,13 @@ def _fake_parse_staff_image(
     return symbols
 
 
+def _key(voices: Any) -> list[list[tuple[str, str, str]]]:
+    def get(t: Any, name: str) -> str:
+        return str(t[name] if isinstance(t, dict) else getattr(t, name))
+
+    return [[(get(t, "rhythm"), get(t, "pitch"), get(t, "lift")) for t in v] for v in voices]
+
+
 class TestParseStaffsHook(unittest.TestCase):
     def _run(self, rows: list[MultiStaff]) -> tuple[list[list[EncodedSymbol]], list[str]]:
         stderr = io.StringIO()
@@ -214,16 +252,22 @@ class TestParseStaffsHook(unittest.TestCase):
             [s["tokens"][1]["pitch"] for s in reading["staffs"]],
         )
         self.assertEqual("clef_G2", reading["staffs"][0]["tokens"][0]["rhythm"])
+        self.assertEqual(2, reading["version"])
+        self.assertEqual(_key(voices), _key(reading["voices"]))
+        # Cleanup adds the newline per system, which the raw staffs don't have
+        self.assertNotIn("newline", [t["rhythm"] for s in reading["staffs"] for t in s["tokens"]])
+        self.assertIn("newline", [t["rhythm"] for t in reading["voices"][0]])
 
     def test_fallback_keeps_the_original_system_indices(self) -> None:
         # A grand staff followed by two systems of one staff, the layout can't be assigned
         rows = [make_row(0, 1), make_row(2), make_row(3)]
 
         with patch("homr.staff_parsing._assign_parts", return_value=None):
-            _, lines = self._run(rows)
+            voices, lines = self._run(rows)
 
         self.assertEqual(1, len(lines))
         reading = json.loads(lines[0][len(line_prefix) + 1 :])
+        self.assertEqual(_key(voices), _key(reading["voices"]))
         self.assertTrue(reading["fallback"])
         self.assertEqual(
             [(0, 0), (0, 1), (1, 0), (2, 0)],
