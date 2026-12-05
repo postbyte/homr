@@ -4,6 +4,7 @@ import numpy as np
 import onnxruntime as ort
 
 from homr.onnx_providers import gpu_providers
+from homr.reading_json import chosen_probability
 from homr.simple_logging import eprint
 from homr.transformer.configs import Config
 from homr.transformer.vocabulary import EncodedSymbol
@@ -142,6 +143,11 @@ class ScoreDecoder:
                 position=position_token[0],
                 coordinates=attention,
             )
+            symbol.probabilities = {
+                "rhythm": chosen_probability(rhythmsp[:, -1, :]),
+                "pitch": chosen_probability(pitchsp[:, -1, :]),
+                "lift": chosen_probability(liftsp[:, -1, :]),
+            }
             symbols.append(symbol)
 
             out_lift = np.concatenate((out_lift, lift_sample), axis=-1)

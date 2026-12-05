@@ -462,6 +462,8 @@ class EncodedSymbol:
         self.coordinates = coordinates
         # The coordinates mapped back to the image which was given to homr as input
         self.image_coordinates: tuple[float, float] | None = None
+        # Probability of the chosen class per decoder branch, set when decoding
+        self.probabilities: dict[str, float] | None = None
         self._duration: SymbolDuration | None = None
 
     def is_tuplet(self) -> bool:

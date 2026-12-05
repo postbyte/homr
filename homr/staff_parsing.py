@@ -10,6 +10,7 @@ from homr.image_utils import crop_image_and_return_new_top
 from homr.model import MultiStaff, Staff
 from homr.number_recognition import read_numbers
 from homr.point_mapping import PointMapping, chain, identity, undo_crop, undo_resize
+from homr.reading_json import ReadingEntry, build_reading, line_prefix, to_line
 from homr.simple_logging import eprint
 from homr.staff_dewarping import StaffDewarping, dewarp_staff_image
 from homr.staff_parsing_tromr import parse_staff_tromr
@@ -367,11 +368,15 @@ def parse_staffs(
     it's used to fill EncodedSymbol.image_coordinates.
     """
     parts = [tuple(range(len(row.staffs))) for row in staffs]
+    origins = [[(i, k) for k in range(len(row.staffs))] for i, row in enumerate(staffs)]
+    fallback = False
     if len({len(staff.staffs) for staff in staffs}) > 1:
         # The voices are read across systems, a system with fewer staffs hides some
         assigned = _assign_parts(staffs)
         if assigned is None:
             eprint("The layout changes on the page, reading every staff on its own")
+            origins = [[(i, k)] for i, row in enumerate(staffs) for k in range(len(row.staffs))]
+            fallback = True
             staffs = [single for staff in staffs for single in staff.break_apart()]
             parts = [(0,)] * len(staffs)
         else:
@@ -383,6 +388,7 @@ def parse_staffs(
     layout = next(_layout(row) for row in staffs if len(row.staffs) == number_of_voices)
     i = 0
     results: dict[tuple[int, int], list[EncodedSymbol]] = {}
+    reading: list[ReadingEntry] = []
     regions = StaffRegions(staffs)
     for voice in range(number_of_voices):
         for staff_index, row in enumerate(staffs):
@@ -392,7 +398,8 @@ def parse_staffs(
                 eprint("Ignoring staff due to selected_staff argument", i)
                 i += 1
                 continue
-            staff = row.staffs[parts[staff_index].index(voice)]
+            slot = parts[staff_index].index(voice)
+            staff = row.staffs[slot]
             result_staff = parse_staff_image(
                 debug, i, staff, image, regions, config, page_to_input_image
             )
@@ -401,7 +408,9 @@ def parse_staffs(
                 eprint("Skipping empty staff", i - 1)
                 continue
             results[(staff_index, voice)] = result_staff
+            reading.append((*origins[staff_index][slot], voice, staff, result_staff))
 
+    eprint(line_prefix, to_line(build_reading(reading, fallback, page_to_input_image)))
     voices = []
     for voice in range(number_of_voices):
         result_for_voice = []
